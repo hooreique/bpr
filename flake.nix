@@ -9,16 +9,20 @@
         pkgs = nixpkgs.legacyPackages.${system};
         arch = if system == "x86_64-linux" then "x64" else "arm64";
 
-        mkBinary = { pname, version, url, hash, binary, path, buildInputs ? [ ] }:
+        mkBinary = { pname, version, url, hash, binary, path, buildInputs ? [ ], wrapperArgs ? [ ] }:
           pkgs.stdenvNoCC.mkDerivation {
             inherit pname version buildInputs;
             src = pkgs.fetchurl { inherit url hash; };
             sourceRoot = ".";
-            nativeBuildInputs = [ pkgs.autoPatchelfHook ];
+            nativeBuildInputs = [ pkgs.autoPatchelfHook ]
+              ++ pkgs.lib.optional (wrapperArgs != [ ]) pkgs.makeWrapper;
             # Preserve the runtime and application data embedded in the executable.
             dontStrip = true;
             installPhase = ''
               install -Dm755 ${path} "$out/bin/${binary}"
+            '';
+            postFixup = pkgs.lib.optionalString (wrapperArgs != [ ]) ''
+              wrapProgram "$out/bin/${binary}" ${pkgs.lib.escapeShellArgs wrapperArgs}
             '';
             meta.mainProgram = binary;
           };
@@ -33,6 +37,7 @@
           }.${arch};
           binary = "beeper";
           path = "bin/beeper";
+          wrapperArgs = [ "--set-default" "BEEPER_SERVER_BIN" (pkgs.lib.getExe server) ];
         };
 
         server = mkBinary rec {

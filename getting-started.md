@@ -20,22 +20,15 @@
 
 ## 1. CLI와 서버 준비
 
-CLI만 실행하려면 `nix run github:hooreique/bpr`을 사용한다. 이 가이드에서는 서버도 필요하므로 다음 명령으로 두 프로그램을 함께 사용할 수 있는 셸을 연다. 저장소를 복제할 필요는 없다.
+다음 명령으로 CLI를 사용할 수 있는 셸을 연다. 저장소를 복제할 필요는 없다.
 
 ```sh
-nix shell github:hooreique/bpr github:hooreique/bpr#beeper-server
+nix shell github:hooreique/bpr
 ```
 
-이미 저장소를 복제했다면 루트 디렉터리에서 `nix shell .# .#beeper-server`로도 같은 셸을 열 수 있다.
+이미 저장소를 복제했다면 루트 디렉터리에서 `nix shell .#`로도 같은 셸을 열 수 있다.
 
-새 셸에서 CLI가 실행할 서버 경로를 지정한다.
-
-```sh
-export BEEPER_SERVER_BIN="$(command -v beeper-server)"
-echo "$BEEPER_SERVER_BIN"
-```
-
-출력이 `/nix/store/…/bin/beeper-server`로 끝나면 준비가 됐다. 다음 단계에서 CLI가 서버를 직접 시작하므로 별도로 서버를 띄우거나 `--install`로 다시 내려받을 필요가 없다.
+다음 단계에서 CLI가 flake에 고정된 서버를 직접 시작하므로 별도로 서버를 띄우거나 `--install`로 다시 내려받을 필요가 없다. 다른 서버를 사용하려면 CLI 실행 전에 `BEEPER_SERVER_BIN`에 해당 실행 파일의 경로를 지정한다.
 
 ## 2. 서버 시작과 이메일 로그인
 

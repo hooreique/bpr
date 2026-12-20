@@ -1,7 +1,7 @@
 # Beeper CLI and Server for Nix
 
 This flake packages the prebuilt Linux binaries for x86_64 and aarch64.
-The two packages can be installed independently.
+The CLI uses the server pinned in this flake by default.
 
 Run the CLI without cloning this repository. Use `nix run github:hooreique/bpr`
 or pass arguments after `--` to check the version.
@@ -19,18 +19,17 @@ nix run github:hooreique/bpr -- --version
 
 [한국어 시작 가이드](getting-started.md)에서 준비물, CLI 0.6.6 로그인 오류 해결법, 기기 인증과 카카오톡 대화 조회 방법을 확인할 수 있습니다.
 
-From the repository root, put both programs on PATH and tell the CLI which
-server to start. Omit `--install` to avoid downloading another server.
+From the repository root, open a shell with the CLI. It starts the pinned
+server automatically during setup. Omit `--install` to avoid downloading another server.
 
 ```sh
-nix shell .# .#beeper-server
-export BEEPER_SERVER_BIN="$(command -v beeper-server)"
+nix shell .#
 beeper setup --server --email you@example.com
 ```
 
 Replace the example address with your Beeper email. The server runs in the
-background. To stop it, run `beeper targets stop server`. Set
-`BEEPER_SERVER_BIN` again in new shells before starting or restarting it.
+background. To stop it, run `beeper targets stop server`. To use a different
+server, set `BEEPER_SERVER_BIN` to its executable path before invoking the CLI.
 
 To run the server directly in the foreground, use
 `nix run .#beeper-server -- --host=127.0.0.1 --port=23373`.
