@@ -14,37 +14,43 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 )
 
-// This single-operator test issuer serves only the synthetic MCP probe.
+// One operator per resource. The probe and reader have separate issuers and state.
 const (
 	callback   = "https://chatgpt.com/connector_platform_oauth_redirect"
 	scope      = "dot:probe"
 	protected  = "/oauth/mcp"
 	metadata   = "/.well-known/oauth-protected-resource"
-	accessTTL  = 120
+	accessTTL  = 15 * 60
 	cookieName = "__Host-bpr-request"
 )
 
 type object = map[string]any
 type request struct {
-	ID, Client, State, Challenge string
-	Until                        time.Time
+	ID, Client, State, Challenge, Room string
+	Approved                           bool
+	Until                              time.Time
 }
 type grant struct {
 	Client, AccessHash, RefreshHash, PreviousHash string
+	Used                                          []string
+	Room                                          string
 	Expires                                       int64
 	Renewals                                      int
 }
 type issuer struct {
-	base, dir      string
-	key            []byte
-	mu             sync.Mutex
-	pending, codes map[string]request
-	now            func() time.Time
+	base, dir, prefix, permission, endpoint, notice string
+	reader                                          *issuer
+	backend                                         *beeper
+	key                                             []byte
+	mu                                              sync.Mutex
+	pending, codes                                  map[string]request
+	now                                             func() time.Time
 }
 
 func random() string {
@@ -74,7 +80,7 @@ func newIssuer(base, dir string) (*issuer, error) {
 	if err != nil || len(key) != 43 {
 		return nil, fmt.Errorf("invalid registration key")
 	}
-	return &issuer{base: base, dir: dir, key: key, pending: map[string]request{}, codes: map[string]request{}, now: time.Now}, nil
+	return &issuer{base: base, dir: dir, permission: scope, endpoint: protected, notice: "연결 테스트만 허용합니다. Beeper 접근 권한은 없습니다.", key: key, pending: map[string]request{}, codes: map[string]request{}, now: time.Now}, nil
 }
 
 func jsonReply(w http.ResponseWriter, status int, v object) {
@@ -85,25 +91,29 @@ func jsonReply(w http.ResponseWriter, status int, v object) {
 func reject(w http.ResponseWriter, msg string) { jsonReply(w, 400, object{"error": msg}) }
 
 func (a *issuer) routes(mux *http.ServeMux, tool http.Handler) {
-	resource := a.base + protected
-	for _, path := range []string{metadata, metadata + protected} {
+	resource := a.base + a.endpoint
+	paths := []string{metadata + a.prefix + a.endpoint}
+	if a.prefix == "" {
+		paths = append(paths, metadata)
+	}
+	for _, path := range paths {
 		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) {
-			jsonReply(w, 200, object{"resource": resource, "authorization_servers": []string{a.base}, "scopes_supported": []string{scope}})
+			jsonReply(w, 200, object{"resource": resource, "authorization_servers": []string{a.base}, "scopes_supported": []string{a.permission}})
 		})
 	}
-	mux.HandleFunc("GET /.well-known/oauth-authorization-server", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /.well-known/oauth-authorization-server"+a.prefix, func(w http.ResponseWriter, r *http.Request) {
 		jsonReply(w, 200, object{"issuer": a.base, "authorization_response_iss_parameter_supported": true,
 			"authorization_endpoint": a.base + "/authorize", "registration_endpoint": a.base + "/register", "token_endpoint": a.base + "/token",
 			"response_types_supported": []string{"code"}, "grant_types_supported": []string{"authorization_code", "refresh_token"},
-			"code_challenge_methods_supported": []string{"S256"}, "token_endpoint_auth_methods_supported": []string{"none"}, "scopes_supported": []string{scope}})
+			"code_challenge_methods_supported": []string{"S256"}, "token_endpoint_auth_methods_supported": []string{"none"}, "scopes_supported": []string{a.permission}})
 	})
-	mux.HandleFunc("POST /register", a.register)
-	mux.HandleFunc("GET /authorize", a.authorize)
-	mux.HandleFunc("GET /confirm", a.confirm)
-	mux.HandleFunc("POST /token", a.token)
-	mux.HandleFunc(protected, func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST "+a.prefix+"/register", a.register)
+	mux.HandleFunc("GET "+a.prefix+"/authorize", a.authorize)
+	mux.HandleFunc("GET "+a.prefix+"/confirm", a.confirm)
+	mux.HandleFunc("POST "+a.prefix+"/token", a.token)
+	mux.HandleFunc(a.prefix+a.endpoint, func(w http.ResponseWriter, r *http.Request) {
 		if !a.valid(r.Header.Get("Authorization")) {
-			w.Header().Set("WWW-Authenticate", fmt.Sprintf(`Bearer resource_metadata="%s", scope="%s"`, a.base+metadata+protected, scope))
+			w.Header().Set("WWW-Authenticate", fmt.Sprintf(`Bearer resource_metadata="%s", scope="%s"`, strings.TrimSuffix(a.base, a.prefix)+metadata+a.prefix+a.endpoint, a.permission))
 			jsonReply(w, 401, object{"error": "invalid_token"})
 			return
 		}
@@ -112,7 +122,7 @@ func (a *issuer) routes(mux *http.ServeMux, tool http.Handler) {
 }
 
 // Signed public client IDs avoid keeping an unbounded registration database.
-// All clients are restricted to the same exact redirect URI and probe scope.
+// All clients are restricted to the same exact redirect URI and issuer-specific scope.
 func (a *issuer) clientID(nonce string) string {
 	m := hmac.New(sha256.New, a.key)
 	m.Write([]byte(nonce))
@@ -131,7 +141,7 @@ func (a *issuer) register(w http.ResponseWriter, r *http.Request) {
 		reject(w, "invalid_client_metadata")
 		return
 	}
-	jsonReply(w, 201, object{"client_id": a.clientID(random()), "redirect_uris": v.Redirects, "token_endpoint_auth_method": "none", "scope": scope, "grant_types": []string{"authorization_code", "refresh_token"}, "response_types": []string{"code"}})
+	jsonReply(w, 201, object{"client_id": a.clientID(random()), "redirect_uris": v.Redirects, "token_endpoint_auth_method": "none", "scope": a.permission, "grant_types": []string{"authorization_code", "refresh_token"}, "response_types": []string{"code"}})
 }
 
 var challengePattern = regexp.MustCompile("^[A-Za-z0-9_-]{43}$")
@@ -145,7 +155,7 @@ func (a *issuer) authorize(w http.ResponseWriter, r *http.Request) {
 		reject(w, "invalid_client")
 		return
 	}
-	if q.Get("response_type") != "code" || q.Get("state") == "" || len(q.Get("state")) > 2048 || q.Get("resource") != a.base+protected || len(q["resource"]) != 1 || (q.Get("scope") != "" && q.Get("scope") != scope) || q.Get("code_challenge_method") != "S256" || !challengePattern.MatchString(q.Get("code_challenge")) {
+	if q.Get("response_type") != "code" || q.Get("state") == "" || len(q.Get("state")) > 2048 || q.Get("resource") != a.base+a.endpoint || len(q["resource"]) != 1 || (q.Get("scope") != "" && q.Get("scope") != a.permission) || q.Get("code_challenge_method") != "S256" || !challengePattern.MatchString(q.Get("code_challenge")) {
 		reject(w, "invalid_request")
 		return
 	}
@@ -163,16 +173,21 @@ func (a *issuer) authorize(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(429)
 		return
 	}
+	room, err := a.binding()
+	if err != nil {
+		w.WriteHeader(503)
+		return
+	}
 	var id [6]byte
 	rand.Read(id[:])
 	session := random()
-	a.pending[digest(session)] = request{ID: hex.EncodeToString(id[:]), Client: client, State: q.Get("state"), Challenge: q.Get("code_challenge"), Until: now.Add(5 * time.Minute)}
-	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: session, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode, Path: "/", MaxAge: 300})
-	http.Redirect(w, r, "/confirm", 303)
+	a.pending[digest(session)] = request{Room: room, ID: hex.EncodeToString(id[:]), Client: client, State: q.Get("state"), Challenge: q.Get("code_challenge"), Until: now.Add(5 * time.Minute)}
+	http.SetCookie(w, &http.Cookie{Name: a.cookie(), Value: session, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode, Path: "/", MaxAge: 300})
+	http.Redirect(w, r, a.prefix+"/confirm", 303)
 }
 
 func (a *issuer) confirm(w http.ResponseWriter, r *http.Request) {
-	c, err := r.Cookie(cookieName)
+	c, err := r.Cookie(a.cookie())
 	if err != nil {
 		reject(w, "missing_session")
 		return
@@ -185,10 +200,9 @@ func (a *issuer) confirm(w http.ResponseWriter, r *http.Request) {
 		reject(w, "expired_session")
 		return
 	}
-	file := filepath.Join(a.dir, "approve-"+p.ID)
-	if os.Remove(file) != nil {
+	if !p.Approved {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		fmt.Fprintf(w, `<!doctype html><meta charset=utf-8><meta http-equiv=refresh content=3><title>BPR OAuth</title><h1>BPR · ChatGPT</h1><p>dot:probe · 연결 테스트만 허용합니다. Beeper 접근 권한은 없습니다.</p><p>직접 시작한 연결이라면 운영자에게 요청 번호를 알려 주세요.</p><h2>%s</h2><p>5분 안에 서버에서 승인하면 자동으로 돌아갑니다. 취소하려면 창을 닫으세요.</p>`, p.ID)
+		fmt.Fprintf(w, `<!doctype html><meta charset=utf-8><meta http-equiv=refresh content=3><title>BPR OAuth</title><h1>BPR · ChatGPT</h1><p>%s · %s</p><p>직접 시작한 연결이라면 운영자에게 요청 번호를 알려 주세요.</p><h2>%s</h2><p>5분 안에 서버에서 승인하면 자동으로 돌아갑니다. 취소하려면 창을 닫으세요.</p>`, a.permission, a.notice, p.ID)
 		return
 	}
 	delete(a.pending, key)
@@ -215,7 +229,8 @@ func (a *issuer) valid(header string) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	g := a.readGrant()
-	return g.Expires > a.now().Unix() && g.AccessHash == digest(token)
+	room, err := a.binding()
+	return err == nil && room == g.Room && g.Expires > a.now().Unix() && g.AccessHash == digest(token)
 }
 func (a *issuer) token(w http.ResponseWriter, r *http.Request) {
 	if r.ParseForm() != nil {
@@ -224,7 +239,7 @@ func (a *issuer) token(w http.ResponseWriter, r *http.Request) {
 	}
 	f := r.PostForm
 	client := f.Get("client_id")
-	if client == "" || len(f["resource"]) > 1 || (f.Has("resource") && f.Get("resource") != a.base+protected) || (f.Get("scope") != "" && f.Get("scope") != scope) {
+	if client == "" || len(f["resource"]) > 1 || (f.Has("resource") && f.Get("resource") != a.base+a.endpoint) || (f.Get("scope") != "" && f.Get("scope") != a.permission) {
 		reject(w, "invalid_request")
 		return
 	}
@@ -241,21 +256,29 @@ func (a *issuer) token(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		delete(a.codes, key)
-		g = grant{Client: client}
+		g = grant{Client: client, Room: p.Room}
 	case "refresh_token":
 		hash := digest(f.Get("refresh_token"))
 		if g.Client != client || g.RefreshHash != hash {
-			if g.Client == client && g.PreviousHash == hash {
+			if g.Client == client && (g.PreviousHash == hash || slices.Contains(g.Used, hash)) {
 				os.Remove(filepath.Join(a.dir, "grant.json"))
-				log.Print("probe grant revoked after refresh replay")
+				log.Printf("%s grant revoked after refresh replay", a.permission)
 			}
 			reject(w, "invalid_grant")
 			return
+		}
+		if g.PreviousHash != "" {
+			g.Used = append(g.Used, g.PreviousHash)
 		}
 		g.PreviousHash = g.RefreshHash
 		g.Renewals++
 	default:
 		reject(w, "unsupported_grant_type")
+		return
+	}
+	room, err := a.binding()
+	if err != nil || g.Room != room {
+		reject(w, "invalid_grant")
 		return
 	}
 	access, refresh := random(), random()
@@ -268,6 +291,23 @@ func (a *issuer) token(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(503)
 		return
 	}
-	log.Printf("probe grant issued, renewals=%d", g.Renewals)
-	jsonReply(w, 200, object{"access_token": access, "refresh_token": refresh, "expires_in": accessTTL, "token_type": "Bearer", "scope": scope})
+	log.Printf("%s grant issued, renewals=%d", a.permission, g.Renewals)
+	jsonReply(w, 200, object{"access_token": access, "refresh_token": refresh, "expires_in": accessTTL, "token_type": "Bearer", "scope": a.permission})
+}
+
+func (a *issuer) cookie() string {
+	if a.backend != nil {
+		return cookieName + "-read"
+	}
+	return cookieName
+}
+func (a *issuer) binding() (string, error) {
+	if a.backend == nil {
+		return "", nil
+	}
+	room, err := a.backend.room()
+	if err != nil {
+		return "", err
+	}
+	return a.backend.opaque(room), nil
 }

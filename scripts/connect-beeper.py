@@ -39,6 +39,10 @@ class Callback(http.server.BaseHTTPRequestHandler):
             self.send_error(400)
             return
         self.server.code = params.get("code", [""])[0]
+        if not self.server.code:
+            error = params.get("error", ["unknown"])[0]
+            if error in ("access_denied", "invalid_scope", "server_error", "invalid_request", "temporarily_unavailable"):
+                print("OAuth callback error:", error)
         self.send_response(200)
         self.send_header("Cache-Control", "no-store")
         self.send_header("Referrer-Policy", "no-referrer")
@@ -68,7 +72,7 @@ def main():
         while server.code is None and time.monotonic() < until:
             server.handle_request()
         if not server.code:
-            raise SystemExit("Denied or timed out.")
+            raise SystemExit("Timed out." if server.code is None else "Authorization failed.")
     token = post("/oauth/token", dict(client_id=client, code=server.code,
                  grant_type="authorization_code", redirect_uri=REDIRECT,
                  code_verifier=verifier))["access_token"]

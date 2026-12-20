@@ -5,8 +5,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -64,7 +62,7 @@ func TestOAuthProbe(t *testing.T) {
 	cookie := map[string]string{"Cookie": session.Name + "=" + session.Value}
 	call("GET", "/confirm", "", cookie, 200)
 	p := a.pending[digest(session.Value)]
-	if err := os.WriteFile(filepath.Join(dir, "approve-"+p.ID), nil, 0600); err != nil {
+	if err := a.approve(p.ID); err != nil {
 		t.Fatal(err)
 	}
 	loc, err := call("GET", "/confirm", "", cookie, 303).Result().Location()
@@ -87,7 +85,11 @@ func TestOAuthProbe(t *testing.T) {
 	f = url.Values{"client_id": {id}, "grant_type": {"refresh_token"}, "refresh_token": {first["refresh_token"].(string)}}
 	second := exchange(200)
 	ping(second["access_token"].(string), 200)
+	f.Set("refresh_token", second["refresh_token"].(string))
+	third := exchange(200)
+	f.Set("refresh_token", first["refresh_token"].(string))
 	exchange(400)
+	ping(third["access_token"].(string), 401)
 	ping(second["access_token"].(string), 401)
 	f.Set("refresh_token", second["refresh_token"].(string))
 	exchange(400)

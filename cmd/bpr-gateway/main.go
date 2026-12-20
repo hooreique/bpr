@@ -25,6 +25,9 @@ func handler(a *issuer) http.Handler {
 	mux.Handle("/mcp", probe("bpr_ping"))
 	if a != nil {
 		a.routes(mux, probe("bpr_oauth_ping"))
+		if a.reader != nil {
+			a.reader.routes(mux, a.reader.backend.tools())
+		}
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -52,7 +55,12 @@ func probe(name string) http.Handler {
 func main() {
 	port := flag.Int("port", 3003, "Loopback HTTP port")
 	base := flag.String("issuer", "", "HTTPS issuer for OAuth probe")
+	read := flag.Bool("read", false, "Enable the separately authorized test chat endpoint")
 	flag.Parse()
+	if flag.NArg() > 0 {
+		adminCommand(flag.Args())
+		return
+	}
 	var a *issuer
 	if *base != "" {
 		home, err := os.UserHomeDir()
@@ -61,6 +69,14 @@ func main() {
 		}
 		a, err = newIssuer(*base, filepath.Join(home, ".local", "state", "bpr"))
 		if err != nil {
+			log.Fatal(err)
+		}
+		if *read {
+			if err := a.enableReader(); err != nil {
+				log.Fatal(err)
+			}
+		}
+		if err := a.startAdmin(); err != nil {
 			log.Fatal(err)
 		}
 	}

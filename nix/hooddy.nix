@@ -13,6 +13,7 @@ in
 {
   options.services.bpr = {
     enable = lib.mkEnableOption "public synthetic BPR MCP probe";
+    enableRead = lib.mkEnableOption "separate OAuth access to one Beeper test chat";
     domain = lib.mkOption { type = lib.types.strMatching "[a-zA-Z0-9][a-zA-Z0-9.-]*[.][a-zA-Z]+"; };
     port = lib.mkOption {
       type = lib.types.ints.between 1024 65535;
@@ -26,7 +27,7 @@ in
         Description=BPR MCP probe
 
         [Service]
-        ExecStart=${gateway}/bin/bpr-gateway --port ${toString cfg.port} --issuer https://${cfg.domain}
+        ExecStart=${gateway}/bin/bpr-gateway --port ${toString cfg.port} --issuer https://${cfg.domain}${lib.optionalString cfg.enableRead " --read"}
         UMask=0077
         Restart=on-failure
         RestartSec=3
@@ -44,7 +45,7 @@ in
     };
     hooddy.sites.bpr.config = ''
       ${cfg.domain} {
-        @bpr path /mcp /oauth/mcp /authorize /confirm /token /register /.well-known/oauth-*
+        @bpr path /mcp /oauth/mcp /authorize /confirm /token /register /read/* /.well-known/oauth-*
         handle @bpr {
           reverse_proxy ${addr} {
             header_up Host {upstream_hostport}
