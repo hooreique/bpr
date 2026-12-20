@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/google/uuid"
@@ -17,30 +19,51 @@ type reply struct {
 	Time string `json:"utc"`
 }
 
-func handler() http.Handler {
-	s := mcp.NewServer(&mcp.Implementation{Name: "bpr", Version: "0.1.0"}, nil)
-	mcp.AddTool(s, &mcp.Tool{Name: "bpr_ping", Description: "Test BPR connectivity. Returns a fresh UUID and UTC timestamp.", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}},
-		func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, reply, error) {
-			return nil, reply{uuid.NewString(), time.Now().UTC().Format(time.RFC3339Nano)}, nil
-		})
-	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
+func handler(a *issuer) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) })
-	mux.HandleFunc("/mcp", func(w http.ResponseWriter, r *http.Request) {
+	mux.Handle("/mcp", probe("bpr_ping"))
+	if a != nil {
+		a.routes(mux, probe("bpr_oauth_ping"))
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		if origin := r.Header.Get("Origin"); origin != "" && origin != "https://"+r.Host {
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		if origin := r.Header.Get("Origin"); origin != "" && (a == nil || origin != a.base) {
 			w.WriteHeader(403)
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, 65536)
-		h.ServeHTTP(w, r)
+		mux.ServeHTTP(w, r)
 	})
-	return mux
+}
+
+func probe(name string) http.Handler {
+	s := mcp.NewServer(&mcp.Implementation{Name: "bpr", Version: "0.1.0"}, nil)
+	mcp.AddTool(s, &mcp.Tool{Name: name, Description: "Test BPR connectivity. Returns a fresh UUID and UTC timestamp.", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}},
+		func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, reply, error) {
+			return nil, reply{uuid.NewString(), time.Now().UTC().Format(time.RFC3339Nano)}, nil
+		})
+	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
+	return h
 }
 
 func main() {
 	port := flag.Int("port", 3003, "Loopback HTTP port")
+	base := flag.String("issuer", "", "HTTPS issuer for OAuth probe")
 	flag.Parse()
-	s := http.Server{Addr: fmt.Sprintf("127.0.0.1:%d", *port), Handler: handler(), ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16384}
+	var a *issuer
+	if *base != "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			log.Fatal(err)
+		}
+		a, err = newIssuer(*base, filepath.Join(home, ".local", "state", "bpr"))
+		if err != nil {
+			log.Fatal(err)
+		}
+	}
+	s := http.Server{Addr: fmt.Sprintf("127.0.0.1:%d", *port), Handler: handler(a), ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16384}
 	log.Fatal(s.ListenAndServe())
 }

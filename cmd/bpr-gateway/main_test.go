@@ -11,7 +11,7 @@ import (
 )
 
 func TestProbe(t *testing.T) {
-	srv := httptest.NewServer(handler())
+	srv := httptest.NewServer(handler(nil))
 	defer srv.Close()
 	ctx := t.Context()
 	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil)

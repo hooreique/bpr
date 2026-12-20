@@ -26,7 +26,8 @@ in
         Description=BPR MCP probe
 
         [Service]
-        ExecStart=${gateway}/bin/bpr-gateway --port ${toString cfg.port}
+        ExecStart=${gateway}/bin/bpr-gateway --port ${toString cfg.port} --issuer https://${cfg.domain}
+        UMask=0077
         Restart=on-failure
         RestartSec=3
         Environment=GOMEMLIMIT=64MiB
@@ -43,9 +44,11 @@ in
     };
     hooddy.sites.bpr.config = ''
       ${cfg.domain} {
-        handle /mcp {
+        @bpr path /mcp /oauth/mcp /authorize /confirm /token /register /.well-known/oauth-*
+        handle @bpr {
           reverse_proxy ${addr} {
             header_up Host {upstream_hostport}
+            header_down Cache-Control "no-store"
           }
         }
         handle {
