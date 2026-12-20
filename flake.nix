@@ -41,5 +41,9 @@
         }
       );
       hooddyModules.default = import ./nix/hooddy.nix { inherit self; };
+      homeManagerModules = {
+        beeper = import ./nix/home-manager.nix { inherit self; };
+        default = self.homeManagerModules.beeper;
+      };
     };
 }
