@@ -35,24 +35,26 @@ loginctl show-user "$USER" -p Linger
 
 ## 2. CLI 등록과 기기 인증
 
-`beeper targets list`로 먼저 확인한다. `server` 타깃이 없을 때만 다음 명령을 한 번 실행한다. 다른 기본 타깃을 유지하려면 `--default`를 생략한다.
+CLI 도움말에 표시되는 `beeper`는 BPR 설치 환경에서 `beeper-cli`로 바꿔 실행한다.
+
+`beeper-cli targets list`로 먼저 확인한다. `server` 타깃이 없을 때만 다음 명령을 한 번 실행한다. 다른 기본 타깃을 유지하려면 `--default`를 생략한다.
 
 ```sh
-beeper targets add server server --port 23374 --default
+beeper-cli targets add server server --port 23374 --default
 ```
 
-이미 실행 중인 타깃을 지정해 로그인한다. 이메일 주소를 바꾸고 인증번호는 터미널에만 입력한다. Home Manager가 서버를 관리하므로 `beeper setup --server`나 `beeper targets enable server`를 함께 실행하지 않는다.
+이미 실행 중인 타깃을 지정해 로그인한다. 이메일 주소를 바꾸고 인증번호는 터미널에만 입력한다. Home Manager가 서버를 관리하므로 `beeper-cli setup --server`나 `beeper-cli targets enable server`를 함께 실행하지 않는다.
 
 ```sh
-beeper setup -t server --email you@example.com
-beeper status -t server
+beeper-cli setup -t server --email you@example.com
+beeper-cli status -t server
 ```
 
 | 상태 | 다음 작업 |
 | --- | --- |
 | `initializing`, `needs-first-sync` | 잠시 기다린 뒤 상태를 다시 확인한다. |
-| `needs-verification` | `beeper verify -t server`를 실행하고 기존 앱과 이모지 또는 숫자가 일치하는지 확인한 뒤 승인한다. |
-| `ready` | `beeper bridges list -t server`로 원하는 네트워크의 연결 상태를 확인한다. |
+| `needs-verification` | `beeper-cli verify -t server`를 실행하고 기존 앱과 이모지 또는 숫자가 일치하는지 확인한 뒤 승인한다. |
+| `ready` | `beeper-cli bridges list -t server`로 원하는 네트워크의 연결 상태를 확인한다. |
 
 이미 연결된 Cloud 계정은 다시 추가할 필요가 없다. CLI 타깃 파일과 상태 JSON에는 토큰이 포함될 수 있으니 공유하지 않는다.
 

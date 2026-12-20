@@ -40,6 +40,7 @@ in
 assert !(disabled.systemd.user.services ? beeper-profile-server);
 assert !(builtins.elem packages.beeper-cli disabled.home.packages);
 assert builtins.elem packages.beeper-cli enabled.home.packages;
+assert pkgs.lib.getExe packages.beeper-cli == "${packages.beeper-cli}/bin/beeper-cli";
 assert unit.Install.WantedBy == [ "default.target" ];
 assert
   unit.Service.ExecStart == [

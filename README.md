@@ -9,8 +9,10 @@ BPR은 Linux에서 Beeper를 터미널로 사용하거나, 상시 실행하는 �
 ```sh
 nix run github:hooreique/bpr -- --version
 nix shell github:hooreique/bpr
-beeper targets list
+beeper-cli targets list
 ```
+
+BPR에서 설치하는 CLI 명령이 `beeper`에서 `beeper-cli`로 바뀌었다. 기존 스크립트의 CLI 호출도 `beeper-cli`로 변경한다. Beeper Desktop을 함께 설치하면 `beeper`는 데스크톱 앱을 실행한다.
 
 ## BPR Yolo
 
@@ -36,7 +38,7 @@ Home Manager가 Beeper Server를 관리한다. Hooddy가 게이트웨이와 Cadd
 
 | flake 출력 | 용도 |
 | --- | --- |
-| `packages.<system>.default`, `beeper-cli` | `beeper` CLI. 기본 서버 바이너리도 함께 고정한다. |
+| `packages.<system>.default`, `beeper-cli` | `beeper-cli`와 기본 서버 바이너리의 버전을 함께 고정한다. |
 | `packages.<system>.beeper-server` | GUI 없이 실행하는 `beeper-server` |
 | `packages.<system>.bpr-gateway` | MCP 서버와 로컬 관리 명령 |
 | `homeManagerModules.default`, `homeManagerModules.beeper` | [services.beeper 옵션](nix/home-manager.nix) |

@@ -43,7 +43,7 @@ let
         arm64 = "sha256-YVkp2/71Y9AR4omASOE2Qcmz9ifmLbH1TnHUUY8omoI=";
       }
       .${arch};
-    binary = "beeper";
+    binary = "beeper-cli";
     path = "bin/beeper";
     wrapperArgs = [
       "--set-default"
