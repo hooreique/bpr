@@ -1,5 +1,5 @@
 {
-  description = "Beeper CLI, headless server and BPR MCP probe";
+  description = "Beeper CLI, headless server and BPR Yolo MCP gateway";
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
   outputs =
     { self, nixpkgs }:
@@ -26,11 +26,10 @@
               root = ./.;
               fileset = pkgs.lib.fileset.unions [
                 ./go.mod
-                ./go.sum
                 ./cmd
               ];
             };
-            vendorHash = "sha256-oYqWsxyYrHrEfGwRWuCo68oFWfwPLdZrBDdazEN00Og=";
+            vendorHash = null;
             env = {
               CGO_ENABLED = "0";
               GOMEMLIMIT = "400MiB";

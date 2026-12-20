@@ -18,15 +18,15 @@ func TestYolo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := a.enableReader(); err != nil {
-		t.Fatal(err)
+	b := newBeeper(dir)
+	h := handler(a, b)
+	for _, path := range []string{"/mcp", "/oauth/mcp", "/read/mcp", "/register", "/authorize", "/confirm", "/token", metadata, metadata + "/read/mcp", "/.well-known/oauth-authorization-server", "/.well-known/oauth-authorization-server/read"} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("POST", path, nil))
+		if w.Code != 404 {
+			t.Fatalf("%s unexpectedly served: %d", path, w.Code)
+		}
 	}
-	disabled := handler(a)
-	if err := a.enableBeeper("yolo"); err != nil {
-		t.Fatal(err)
-	}
-	h := handler(a)
-	b := a.yolo.backend
 	var calls []string
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/oauth/introspect" {
@@ -49,11 +49,9 @@ func TestYolo(t *testing.T) {
 	if err := os.WriteFile(b.cliTarget, []byte(fmt.Sprintf(`{"type":"server","baseURL":%q,"auth":{"accessToken":"internal"}}`, b.base)), 0600); err != nil {
 		t.Fatal(err)
 	}
-	for _, issuer := range []*issuer{a, a.reader, a.yolo} {
-		data, _ := json.Marshal(grant{Client: "fixture", AccessHash: digest(issuer.permission), Expires: time.Now().Unix() + 60})
-		if err := os.WriteFile(filepath.Join(issuer.dir, "grant.json"), data, 0600); err != nil {
-			t.Fatal(err)
-		}
+	data, _ := json.Marshal(grant{Client: "fixture", AccessHash: digest(scope), Expires: time.Now().Unix() + 60})
+	if err := os.WriteFile(filepath.Join(a.dir, "grant.json"), data, 0600); err != nil {
+		t.Fatal(err)
 	}
 	run := func(handler http.Handler, token, tool string, status int) {
 		t.Helper()
@@ -70,16 +68,16 @@ func TestYolo(t *testing.T) {
 			t.Fatal("lost SSE data")
 		}
 	}
-	run(disabled, "beeper:full", "delete_message", 404)
+
 	run(h, "beeper:read", "send_message", 401)
 	run(h, "dot:probe", "send_message", 401)
 	run(h, "beeper:full", "send_message", 200)
 	run(h, "beeper:full", "delete_message", 200)
 	r := httptest.NewRequest("POST", "/", nil)
 	r.SetPathValue("action", "revoke")
-	a.yolo.manage(httptest.NewRecorder(), r)
+	a.manage(httptest.NewRecorder(), r)
 	run(h, "beeper:full", "send_message", 401)
-	if strings.Join(calls, ",") != "send_message,delete_message" || !a.valid("Bearer dot:probe") || a.reader.readGrant().Client == "" {
+	if strings.Join(calls, ",") != "send_message,delete_message" || a.readGrant().Client != "" {
 		t.Fatal("grant isolation failed")
 	}
 }

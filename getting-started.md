@@ -2,7 +2,7 @@
 
 Linux 서버에서 Home Manager로 Beeper를 실행하고 [Hooddy](https://github.com/hooreique/hooddy)로 MCP 게이트웨이를 배포한다. 서버에 Nix flakes와 systemd 사용자 세션이 필요하다. Beeper 계정과 새 기기를 승인할 기존 앱도 준비한다.
 
-Beeper가 이미 `ready` 상태라면 [게이트웨이 배포](#3-게이트웨이-배포)부터 진행한다. 공개 ping과 OAuth ping만 확인할 때는 Beeper가 필요 없다.
+Beeper가 이미 `ready` 상태라면 [게이트웨이 배포](#3-게이트웨이-배포)부터 진행한다.
 
 ## 1. Home Manager로 서버 실행
 
@@ -74,6 +74,10 @@ fi
 
 ## 3. 게이트웨이 배포
 
+BPR Yolo는 CLI의 `~/.beeper/targets/server.json`에서 읽기·쓰기 토큰을 가져온다. 파일 권한은 0600으로 설정한다. 게이트웨이는 매 요청에서 로컬 서버에 토큰의 유효성과 권한을 확인한다. 토큰은 ChatGPT 설정이나 Nix 설정에 복사하지 않는다.
+
+**모든 계정과 채팅방의 조회·전송·수정·삭제를 허용할 때만 활성화한다.** 서비스가 실행되려면 `enable`과 `enableYolo`를 모두 켜야 한다.
+
 운영 도메인의 DNS와 공인 HTTPS 연결을 준비한다. 공유기를 사용한다면 외부 80과 443을 Hooddy의 HTTP와 HTTPS 수신 포트로 각각 전달한다. 게이트웨이 자체는 기본적으로 `127.0.0.1:3003`에서 실행된다.
 
 Hooddy flake에도 `inputs.bpr.url = "github:hooreique/bpr";`를 추가한다. 아래는 `hooddy.lib.hooddyConfiguration`의 모듈 목록 예시다. `outputs`에서 입력을 개별로 받는 구성이라면 `bpr`을 인자 목록에 넣고 `bpr.hooddyModules.default`로 참조한다.
@@ -84,6 +88,7 @@ modules = [
   {
     services.bpr = {
       enable = true;
+      enableYolo = true;
       domain = "bpr.example.org";
     };
   }
@@ -104,63 +109,17 @@ curl -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3003/healthz
 
 ## 4. ChatGPT와 Dot에서 연결 확인
 
-ChatGPT의 플러그인 추가 화면에서 사용자 지정 MCP 서버를 선택한다. 아래 주소의 도메인을 교체한다. 각 경로를 별도 연결로 등록한다.
-
-1. **BPR**에 `https://bpr.example.org/mcp`를 입력하고 인증 없음을 선택한다. Dot에서 `bpr_ping`을 호출해 UUID와 UTC 시각을 확인한다.
-2. **BPR OAuth**에 `https://bpr.example.org/oauth/mcp`를 입력하고 OAuth 기본 설정을 사용한다. 브라우저에 `dot:probe`가 표시되면 서버에서 [승인 명령](README.md#승인과-폐기)을 실행한다. 명령의 연결 이름은 `probe`다.
-3. Dot에서 `bpr_oauth_ping`을 호출한다. 15분 뒤 다시 호출해 재로그인 없이 성공하는지, `status probe`의 갱신 횟수가 늘었는지 확인한다.
-
-공개 ping은 인증이나 실제 메시지 접근을 검증하지 않는다. 계정 연결은 필요한 권한만 선택해 진행한다.
-
-## 5. 실제 계정 연결
-
-### BPR Read로 방 하나 허용
-
-서버에서 `beeper chats search -t server --read-only '검색어' --json`으로 대상 방을 확인한다. 출력에는 사적인 내용이 포함될 수 있다. 숫자형 로컬 ID 대신 해당 방의 `!`로 시작하는 Beeper 채팅 ID를 사용한다.
-
-다음 명령은 ID를 셸 명령 이력에 남기지 않고 파일에 저장한다. 기존 방을 교체한다면 먼저 `revoke read`를 실행한다.
-
-```sh
-(
-  umask 077
-  dir="$HOME/.local/state/bpr"
-  install -d -m 700 "$dir" || exit 1
-  printf 'Beeper chat ID > '
-  IFS= read -r room || exit 1
-  case "$room" in
-    '!'?*) printf '%s\n' "$room" > "$dir/room" && chmod 600 "$dir/room" ;;
-    *) echo 'Expected a Beeper chat ID beginning with !' >&2; exit 1 ;;
-  esac
-)
-```
-
-Beeper에 접속할 자격증명을 선택한다. 이 단계는 ChatGPT에서 BPR에 연결할 때 사용하는 OAuth와 독립적이다.
-
-- **읽기 전용 토큰**을 발급할 수 있다면 `~/.local/state/bpr/beeper.token`에 권한 0600으로 저장하고 `enableRead = true;`만 설정한다. [발급 도우미](scripts/connect-beeper.py)는 브라우저에서 Beeper 앱 승인이 가능한 환경을 전제로 한다.
-- **Headless 서버**에서는 [앱 승인 시간 초과](https://github.com/beeper/cli/issues/84)가 발생할 수 있다. [Beeper 팀이 안내한 CLI 토큰](https://github.com/beeper/cli/issues/20#issuecomment-5836380089)을 쓰려면 아래 설정을 기존 `services.bpr`에 추가한다.
-
-```nix
-enableRead = true;
-useCliToken = true;
-```
-
-CLI 방식은 `~/.beeper/targets/server.json`에서 토큰을 읽는다. 파일 권한은 0600이어야 한다. **CLI 토큰 자체에 쓰기 권한이 있을 수 있다.** Read의 방 제한과 쓰기 차단은 게이트웨이가 담당하므로 게이트웨이 프로세스가 침해되면 다른 방과 쓰기 기능도 노출될 수 있다.
-
-`hooddy switch` 후 **BPR Read**를 `https://bpr.example.org/read/mcp`로 등록한다. OAuth 권한이 `beeper:read`인지 확인하고 `approve read`로 승인한다. Dot에서 `bpr_chats`를 호출한 다음 결과의 ID로 `bpr_messages`를 호출한다. 메시지 본문이 ChatGPT로 전달되어도 되는 방으로 검증한다.
-
-### BPR Yolo로 전체 도구 허용
-
-모든 계정에 대한 전송·수정·삭제를 허용할 때만 `services.bpr.enableYolo = true;`로 설정한다. Yolo는 `useCliToken`이나 Read의 방 설정과 관계없이 CLI의 읽기·쓰기 토큰을 사용한다. Read를 먼저 켤 필요는 없다.
-
-`hooddy switch` 후 **BPR Yolo**를 `https://bpr.example.org/yolo/mcp`로 등록한다. OAuth 권한이 `beeper:full`인지 확인하고 `approve yolo`로 승인한다. 첫 검증은 도구 목록과 `get_accounts` 조회로 제한한다. 실제 메시지를 보낼 필요는 없다.
+1. ChatGPT 플러그인 추가 화면에서 사용자 지정 MCP 서버를 선택한다.
+2. 이름을 **BPR Yolo**로 지정하고 `https://bpr.example.org/yolo/mcp`의 도메인을 실제 도메인으로 교체한다. 인증은 OAuth 기본 설정을 사용한다.
+3. 승인 화면에 `beeper:full`이 표시되면 운영 서버에서 [승인 명령](README.md#승인과-폐기)을 실행한다. 브라우저가 ChatGPT로 돌아올 때까지 기다린다.
+4. Dot에서 도구 목록과 `get_accounts`만 요청한다. 메시지를 보내지 않고 연결을 확인할 수 있다. 15분 뒤 다시 조회해 재승인 없이 동작하는지 확인한다.
 
 ## 문제 해결
 
 | 증상 | 확인할 항목 |
 | --- | --- |
 | 공개 주소의 `/healthz`가 404 | 로컬 전용 경로다. 서버에서 3003 포트로 확인한다. |
-| OAuth 경로가 404 | 해당 기능의 활성화 옵션과 Hooddy가 고정한 BPR 버전을 확인한다. |
-| 인증 없이 OAuth 경로를 호출하면 401 | 정상이다. 응답의 `WWW-Authenticate`가 권한과 메타데이터 주소를 안내한다. |
-| 승인 명령에서 요청을 찾지 못함 | 연결 이름, 요청 번호, 5분 제한을 확인한다. 서비스 재시작 후에는 연결을 다시 시작한다. |
-| Read에서 방이 보이지만 메시지 조회 실패 | 방 목록은 로컬 설정으로 생성된다. Beeper 상태, 타깃 주소, 토큰 파일 권한과 유효성을 따로 확인한다. |
-| 브라우저에 Continue in the app 표시 | Beeper 자체의 OAuth 승인 단계다. Headless 환경에서는 위의 CLI 토큰 방식을 검토한다. |
+| `/yolo/mcp`가 404 | 도메인, 활성화 옵션 두 개, Hooddy의 BPR 입력 버전을 확인한다. |
+| 인증 없이 `/yolo/mcp`를 호출하면 401 | 정상이다. 응답의 `WWW-Authenticate`가 권한과 메타데이터 주소를 안내한다. |
+| 승인 명령에서 요청을 찾지 못함 | 요청 번호와 5분 제한을 확인한다. 서비스 재시작 후에는 대기 중이던 연결을 다시 시작한다. |
+| 인증 후 도구 호출이 503 | Beeper 상태와 `server` 타깃의 주소, 파일 권한, 토큰의 읽기·쓰기 권한을 확인한다. |

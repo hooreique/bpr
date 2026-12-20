@@ -34,7 +34,7 @@ func (a *issuer) manage(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), 404)
 			return
 		}
-		fmt.Fprintln(w, "approved", a.permission)
+		fmt.Fprintln(w, "approved", scope)
 	case "revoke":
 		a.mu.Lock()
 		defer a.mu.Unlock()
@@ -44,12 +44,12 @@ func (a *issuer) manage(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(500)
 			return
 		}
-		fmt.Fprintln(w, "revoked", a.permission)
+		fmt.Fprintln(w, "revoked", scope)
 	case "status":
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		g := a.readGrant()
-		fmt.Fprintf(w, "%s grant=%t renewals=%d access_expires=%d\n", a.permission, g.Client != "", g.Renewals, g.Expires)
+		fmt.Fprintf(w, "%s grant=%t renewals=%d access_expires=%d\n", scope, g.Client != "", g.Renewals, g.Expires)
 	default:
 		w.WriteHeader(404)
 	}
@@ -60,7 +60,7 @@ func (a *issuer) startAdmin() error {
 	if err := os.Chmod(a.dir, 0700); err != nil {
 		return err
 	}
-	path := filepath.Join(a.dir, "admin.sock")
+	path := filepath.Join(filepath.Dir(a.dir), "admin.sock")
 	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 		return err
 	}
@@ -69,13 +69,7 @@ func (a *issuer) startAdmin() error {
 		return err
 	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /probe/{action}", a.manage)
-	if a.yolo != nil {
-		mux.HandleFunc("POST /yolo/{action}", a.yolo.manage)
-	}
-	if a.reader != nil {
-		mux.HandleFunc("POST /read/{action}", a.reader.manage)
-	}
+	mux.HandleFunc("POST /yolo/{action}", a.manage)
 	server := &http.Server{Handler: mux, ReadTimeout: 5 * time.Second, WriteTimeout: 5 * time.Second}
 	go func() {
 		if err := server.Serve(ln); err != nil {
@@ -86,8 +80,8 @@ func (a *issuer) startAdmin() error {
 }
 
 func adminCommand(args []string) {
-	usage := "usage: bpr-gateway status|revoke probe|read|yolo  OR  bpr-gateway approve probe|read|yolo REQUEST_ID"
-	if len(args) < 2 || (args[1] != "probe" && args[1] != "read" && args[1] != "yolo") {
+	usage := "usage: bpr-gateway status|revoke yolo  OR  bpr-gateway approve yolo REQUEST_ID"
+	if len(args) < 2 || args[1] != "yolo" {
 		log.Fatal(usage)
 	}
 	endpoint := "http://localhost/" + args[1] + "/" + args[0]
