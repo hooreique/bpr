@@ -3,6 +3,13 @@
 This flake packages the prebuilt Linux binaries for x86_64 and aarch64.
 The two packages can be installed independently.
 
+Run the CLI without cloning this repository. Use `nix run github:hooreique/bpr`
+or pass arguments after `--` to check the version.
+
+```sh
+nix run github:hooreique/bpr -- --version
+```
+
 | Flake output | Executable | Upstream |
 | --- | --- | --- |
 | `default`, `beeper-cli` | `beeper` | [CLI releases](https://github.com/beeper/cli/releases) |

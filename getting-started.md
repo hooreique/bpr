@@ -13,18 +13,20 @@
 ## 준비물
 
 - Nix의 `nix-command`와 `flakes` 기능을 사용할 수 있는 Linux 환경. 이 flake는 `x86_64-linux`와 `aarch64-linux`를 제공한다.
-- 이 저장소의 `flake.nix`가 있는 디렉터리에서 연 터미널과 인터넷 연결
+- 터미널과 인터넷 연결
 - 기존 Beeper 계정과 로그인 코드를 받을 수 있는 이메일
 - 같은 계정으로 로그인하고 기기 인증까지 마친 Beeper 앱. 새 기기 인증을 위해 휴대폰 등에서 열어 둔다.
 - 카카오톡 대화를 조회하려면 해당 Beeper 계정에 연결된 카카오톡 Cloud 브리지. 연결 여부는 4단계에서 확인한다.
 
 ## 1. CLI와 서버 준비
 
-저장소 루트에서 다음 명령으로 두 프로그램을 사용할 수 있는 셸을 연다.
+CLI만 실행하려면 `nix run github:hooreique/bpr`을 사용한다. 이 가이드에서는 서버도 필요하므로 다음 명령으로 두 프로그램을 함께 사용할 수 있는 셸을 연다. 저장소를 복제할 필요는 없다.
 
 ```sh
-nix shell .# .#beeper-server
+nix shell github:hooreique/bpr github:hooreique/bpr#beeper-server
 ```
+
+이미 저장소를 복제했다면 루트 디렉터리에서 `nix shell .# .#beeper-server`로도 같은 셸을 열 수 있다.
 
 새 셸에서 CLI가 실행할 서버 경로를 지정한다.
 
