@@ -18,22 +18,27 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-var unavailable = errors.New("read-only Beeper service unavailable")
+var unavailable = errors.New("Beeper service unavailable")
 var notFound = errors.New("chat not found")
 
 type beeper struct {
 	dir, base string
 	cliTarget string
+	full      bool
 	client    *http.Client
 	key       []byte
 }
 
 func (a *issuer) enableReader() error {
-	b, err := newIssuer(a.base, filepath.Join(a.dir, "read"))
+	return a.enableBeeper("read")
+}
+
+func (a *issuer) enableBeeper(name string) error {
+	b, err := newIssuer(a.base, filepath.Join(a.dir, name))
 	if err != nil {
 		return err
 	}
-	b.prefix = "/read"
+	b.prefix = "/" + name
 	b.base += b.prefix
 	b.permission = "beeper:read"
 	b.endpoint = "/mcp"
@@ -42,7 +47,14 @@ func (a *issuer) enableReader() error {
 		Transport: &http.Transport{MaxConnsPerHost: 2, IdleConnTimeout: 30 * time.Second},
 		Timeout:   8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}
-	a.reader = b
+	if name == "yolo" {
+		b.permission = "beeper:full"
+		b.notice = "BPR Yolo · 모든 계정과 채팅방에 접근합니다. 메시지 전송·수정·모두에게 삭제, 연락처 조회 및 첨부파일 처리도 허용합니다."
+		b.backend.full = true
+		a.yolo = b
+	} else {
+		a.reader = b
+	}
 	return nil
 }
 
@@ -114,6 +126,9 @@ func (b *beeper) credential(ctx context.Context) (string, error) {
 		Scope  string
 	}
 	if b.request(req, &introspection) != nil || !introspection.Active {
+		return "", unavailable
+	}
+	if b.full && introspection.Scope != "read write" {
 		return "", unavailable
 	}
 	if introspection.Scope != "read" && !(b.cliTarget != "" && introspection.Scope == "read write") {

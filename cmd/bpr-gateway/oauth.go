@@ -45,7 +45,7 @@ type grant struct {
 }
 type issuer struct {
 	base, dir, prefix, permission, endpoint, notice string
-	reader                                          *issuer
+	reader, yolo                                    *issuer
 	backend                                         *beeper
 	key                                             []byte
 	mu                                              sync.Mutex
@@ -296,13 +296,10 @@ func (a *issuer) token(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *issuer) cookie() string {
-	if a.backend != nil {
-		return cookieName + "-read"
-	}
-	return cookieName
+	return cookieName + strings.ReplaceAll(a.prefix, "/", "-")
 }
 func (a *issuer) binding() (string, error) {
-	if a.backend == nil {
+	if a.backend == nil || a.prefix == "/yolo" {
 		return "", nil
 	}
 	room, err := a.backend.room()

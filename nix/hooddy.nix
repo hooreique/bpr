@@ -13,6 +13,7 @@ in
 {
   options.services.bpr = {
     enable = lib.mkEnableOption "public synthetic BPR MCP probe";
+    enableYolo = lib.mkEnableOption "all native Beeper MCP tools with independent full-access OAuth approval";
     enableRead = lib.mkEnableOption "separate OAuth access to one Beeper test chat";
     useCliToken = lib.mkEnableOption "use of the local Beeper CLI server token, including read/write tokens";
     domain = lib.mkOption { type = lib.types.strMatching "[a-zA-Z0-9][a-zA-Z0-9.-]*[.][a-zA-Z]+"; };
@@ -25,10 +26,10 @@ in
     hooddy.services.bpr = {
       unit = ''
         [Unit]
-        Description=BPR MCP probe
+        Description=BPR MCP gateway
 
         [Service]
-        ExecStart=${gateway}/bin/bpr-gateway --port ${toString cfg.port} --issuer https://${cfg.domain}${lib.optionalString cfg.enableRead " --read"}${
+        ExecStart=${gateway}/bin/bpr-gateway --port ${toString cfg.port} --issuer https://${cfg.domain}${lib.optionalString cfg.enableYolo " --yolo"}${lib.optionalString cfg.enableRead " --read"}${
           lib.optionalString (cfg.enableRead && cfg.useCliToken) " --use-cli-token"
         }
         UMask=0077
@@ -48,7 +49,7 @@ in
     };
     hooddy.sites.bpr.config = ''
       ${cfg.domain} {
-        @bpr path /mcp /oauth/mcp /authorize /confirm /token /register /read/* /.well-known/oauth-*
+        @bpr path /mcp /oauth/mcp /authorize /confirm /token /register /read/* /yolo/* /.well-known/oauth-*
         handle @bpr {
           reverse_proxy ${addr} {
             header_up Host {upstream_hostport}

@@ -70,6 +70,9 @@ func (a *issuer) startAdmin() error {
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /probe/{action}", a.manage)
+	if a.yolo != nil {
+		mux.HandleFunc("POST /yolo/{action}", a.yolo.manage)
+	}
 	if a.reader != nil {
 		mux.HandleFunc("POST /read/{action}", a.reader.manage)
 	}
@@ -83,8 +86,8 @@ func (a *issuer) startAdmin() error {
 }
 
 func adminCommand(args []string) {
-	usage := "usage: bpr-gateway status|revoke probe|read  OR  bpr-gateway approve probe|read REQUEST_ID"
-	if len(args) < 2 || (args[1] != "probe" && args[1] != "read") {
+	usage := "usage: bpr-gateway status|revoke probe|read|yolo  OR  bpr-gateway approve probe|read|yolo REQUEST_ID"
+	if len(args) < 2 || (args[1] != "probe" && args[1] != "read" && args[1] != "yolo") {
 		log.Fatal(usage)
 	}
 	endpoint := "http://localhost/" + args[1] + "/" + args[0]

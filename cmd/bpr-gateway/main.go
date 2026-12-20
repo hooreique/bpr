@@ -25,6 +25,9 @@ func handler(a *issuer) http.Handler {
 	mux.Handle("/mcp", probe("bpr_ping"))
 	if a != nil {
 		a.routes(mux, probe("bpr_oauth_ping"))
+		if a.yolo != nil {
+			a.yolo.routes(mux, http.HandlerFunc(a.yolo.backend.yoloMCP))
+		}
 		if a.reader != nil {
 			a.reader.routes(mux, a.reader.backend.tools())
 		}
@@ -37,7 +40,11 @@ func handler(a *issuer) http.Handler {
 			w.WriteHeader(403)
 			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, 65536)
+		limit := int64(65536)
+		if r.URL.Path == "/yolo/mcp" {
+			limit = 8 << 20
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		mux.ServeHTTP(w, r)
 	})
 }
@@ -57,6 +64,7 @@ func main() {
 	base := flag.String("issuer", "", "HTTPS issuer for OAuth probe")
 	read := flag.Bool("read", false, "Enable the separately authorized test chat endpoint")
 	useCLI := flag.Bool("use-cli-token", false, "Use the local server target credential, which can include write access")
+	yolo := flag.Bool("yolo", false, "Enable full Beeper MCP access with separate OAuth approval")
 	flag.Parse()
 	if flag.NArg() > 0 {
 		adminCommand(flag.Args())
@@ -71,6 +79,12 @@ func main() {
 		a, err = newIssuer(*base, filepath.Join(home, ".local", "state", "bpr"))
 		if err != nil {
 			log.Fatal(err)
+		}
+		if *yolo {
+			if err := a.enableBeeper("yolo"); err != nil {
+				log.Fatal(err)
+			}
+			a.yolo.backend.cliTarget = filepath.Join(home, ".beeper", "targets", "server.json")
 		}
 		if *read {
 			if err := a.enableReader(); err != nil {

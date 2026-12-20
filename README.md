@@ -37,6 +37,7 @@ services.bpr = {
   # 테스트 방을 준비하고 위험을 확인한 뒤 선택적으로 활성화한다.
   # enableRead = true;
   # useCliToken = true;
+  # enableYolo = true;  # 전체 계정에 쓰기와 삭제까지 허용하는 별도 연결
 };
 ```
 
@@ -47,6 +48,7 @@ Hooddy가 Caddy에서 HTTPS를 종료하고 게이트웨이의 루프백 포트 
 | `/mcp` | 공개 | `bpr_ping` |
 | `/oauth/mcp` | OAuth `dot:probe` | `bpr_oauth_ping` |
 | `/read/mcp` | OAuth `beeper:read` | `bpr_chats`, `bpr_messages` |
+| `/yolo/mcp` | OAuth `beeper:full` | Beeper Server가 제공하는 모든 MCP 도구 |
 
 두 ping은 UUID와 UTC 시각만 반환한다. 읽기 경로는 기본적으로 꺼져 있다.
 
@@ -56,6 +58,19 @@ Hooddy가 Caddy에서 HTTPS를 종료하고 게이트웨이의 루프백 포트 
 2. 기본 인증 방식은 같은 디렉터리의 `beeper.token` 파일(0600)에 저장한 읽기 전용 토큰이다. `scripts/connect-beeper.py`는 OAuth 승인을 지원하는 환경에서만 사용한다. [headless 서버는 승인 화면이 없어 시간 초과가 발생할 수 있다](https://github.com/beeper/cli/issues/84).
 3. headless 서버에서 `useCliToken = true;`를 선택하면 게이트웨이가 매 조회 시 `~/.beeper/targets/server.json`의 토큰을 사용한다. **이 토큰은 쓰기도 가능하다.** MCP에는 조회만 제공하지만 게이트웨이 프로세스가 침해되면 다른 방을 읽거나 메시지를 변경할 위험이 있다. CLI 토큰을 외부 클라이언트나 Nix 설정에 복사하지 않는다.
 4. `enableRead = true;`로 바꾸고 Hooddy에서 BPR 입력을 갱신한 뒤 `hooddy switch`를 실행한다. ChatGPT에 읽기 전용 경로를 별도 사용자 지정 MCP 서버로 등록한다. OAuth 자동 설정을 사용한다.
+
+## BPR Yolo
+
+`services.bpr.enableYolo = true;`를 켜면 별도 OAuth 연결로 Beeper의 모든 계정과 방에 접근할 수 있다. 이 경로는 서버의 CLI 타깃에서 읽기·쓰기 토큰을 직접 사용하며, 한 방 제한과 `useCliToken` 설정은 Read 경로에만 적용된다. 기존 연결의 권한은 변경되지 않는다.
+
+ChatGPT에서 BPR Yolo를 별도 MCP 서버로 추가하고 `/yolo/mcp`에 OAuth로 연결한다. 직접 시작한 요청의 승인 페이지에서 `beeper:full`을 확인한다.
+
+```sh
+nix run .#bpr-gateway -- approve yolo REQUEST_ID
+nix run .#bpr-gateway -- status yolo
+```
+
+전송, 수정, 모두에게 삭제, 첨부파일 처리 등이 가능하며 향후 Beeper가 추가하는 MCP 도구도 포함된다. 게이트웨이는 작업마다 다시 승인받지 않는다. 신뢰할 수 없는 메시지에 포함된 지시를 실행하지 않는다. 시간 초과가 발생한 전송은 실제 반영 여부를 확인한 뒤 재시도한다. 요청 본문 한도는 8 MiB다. 연결을 끊으려면 `nix run .#bpr-gateway -- revoke yolo`를 실행한다.
 
 ## 승인과 폐기
 
