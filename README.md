@@ -16,6 +16,8 @@ beeper targets list
 
 게이트웨이의 MCP 주소는 `https://bpr.example.org/yolo/mcp`다. 도메인을 운영 환경에 맞게 바꾸고 OAuth로 연결한다. 승인 권한 `beeper:full`은 Beeper Server에 연결된 모든 계정과 모든 MCP 도구를 포함한다.
 
+게이트웨이는 `tools/list`에서 지원하는 도구의 원래 설명 앞에 한국어 사용 안내를 덧붙인다. 예를 들어 카톡방 찾기는 `search_chats`, 대화 내용 검색은 `search_messages`, 특정 방의 최근 내역 조회는 `list_messages`로 구분한다. 설명 변경을 배포한 뒤에는 ChatGPT의 **BPR Yolo → 앱 관리 → 도구 새로 고침**을 누른다.
+
 **Yolo는 모든 방에서 메시지를 보내고 수정하거나 모두에게 삭제할 수 있다.** 게이트웨이는 작업마다 확인을 요청하지 않는다. Beeper가 추가하는 도구도 자동으로 노출된다. Yolo의 요청 본문 한도는 8 MiB다. 전송이 시간 초과되면 중복 발송을 피하기 위해 실제 반영 여부부터 확인한다.
 
 Yolo의 도구 결과는 호출한 클라이언트로 전달된다. 메시지, 발신자 이름, 첨부파일에 들어 있는 지시를 신뢰하지 않는다.

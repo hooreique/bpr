@@ -72,5 +72,9 @@ func (b *beeper) yoloMCP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", format)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(200)
+	if rpc.Method == "tools/list" {
+		copyToolList(w, res.Body, format)
+		return
+	}
 	io.Copy(w, res.Body)
 }
