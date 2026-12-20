@@ -14,6 +14,7 @@ in
   options.services.bpr = {
     enable = lib.mkEnableOption "public synthetic BPR MCP probe";
     enableRead = lib.mkEnableOption "separate OAuth access to one Beeper test chat";
+    useCliToken = lib.mkEnableOption "use of the local Beeper CLI server token, including read/write tokens";
     domain = lib.mkOption { type = lib.types.strMatching "[a-zA-Z0-9][a-zA-Z0-9.-]*[.][a-zA-Z]+"; };
     port = lib.mkOption {
       type = lib.types.ints.between 1024 65535;
@@ -27,7 +28,9 @@ in
         Description=BPR MCP probe
 
         [Service]
-        ExecStart=${gateway}/bin/bpr-gateway --port ${toString cfg.port} --issuer https://${cfg.domain}${lib.optionalString cfg.enableRead " --read"}
+        ExecStart=${gateway}/bin/bpr-gateway --port ${toString cfg.port} --issuer https://${cfg.domain}${lib.optionalString cfg.enableRead " --read"}${
+          lib.optionalString (cfg.enableRead && cfg.useCliToken) " --use-cli-token"
+        }
         UMask=0077
         Restart=on-failure
         RestartSec=3

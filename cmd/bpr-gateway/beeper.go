@@ -23,6 +23,7 @@ var notFound = errors.New("chat not found")
 
 type beeper struct {
 	dir, base string
+	cliTarget string
 	client    *http.Client
 	key       []byte
 }
@@ -79,12 +80,26 @@ func (b *beeper) request(req *http.Request, out any) error {
 
 func (b *beeper) credential(ctx context.Context) (string, error) {
 	path := filepath.Join(b.dir, "beeper.token")
-	info, err := os.Stat(path)
+	if b.cliTarget != "" {
+		path = b.cliTarget
+	}
+	info, err := os.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
 		return "", unavailable
 	}
 	data, err := os.ReadFile(path)
 	token := strings.TrimSpace(string(data))
+	if b.cliTarget != "" {
+		// Never take an upstream address from the CLI file. It must match our loopback server.
+		var target struct {
+			Type, BaseURL string
+			Auth          struct{ AccessToken string }
+		}
+		if json.Unmarshal(data, &target) != nil || target.Type != "server" || target.BaseURL != b.base {
+			return "", unavailable
+		}
+		token = target.Auth.AccessToken
+	}
 	if err != nil || token == "" {
 		return "", unavailable
 	}
@@ -98,7 +113,10 @@ func (b *beeper) credential(ctx context.Context) (string, error) {
 		Active bool
 		Scope  string
 	}
-	if b.request(req, &introspection) != nil || !introspection.Active || introspection.Scope != "read" {
+	if b.request(req, &introspection) != nil || !introspection.Active {
+		return "", unavailable
+	}
+	if introspection.Scope != "read" && !(b.cliTarget != "" && introspection.Scope == "read write") {
 		return "", unavailable
 	}
 	return token, nil

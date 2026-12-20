@@ -56,6 +56,7 @@ func main() {
 	port := flag.Int("port", 3003, "Loopback HTTP port")
 	base := flag.String("issuer", "", "HTTPS issuer for OAuth probe")
 	read := flag.Bool("read", false, "Enable the separately authorized test chat endpoint")
+	useCLI := flag.Bool("use-cli-token", false, "Use the local server target credential, which can include write access")
 	flag.Parse()
 	if flag.NArg() > 0 {
 		adminCommand(flag.Args())
@@ -74,6 +75,9 @@ func main() {
 		if *read {
 			if err := a.enableReader(); err != nil {
 				log.Fatal(err)
+			}
+			if *useCLI {
+				a.reader.backend.cliTarget = filepath.Join(home, ".beeper", "targets", "server.json")
 			}
 		}
 		if err := a.startAdmin(); err != nil {

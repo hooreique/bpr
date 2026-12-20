@@ -89,6 +89,15 @@ func TestReader(t *testing.T) {
 	if _, err := b.latest(t.Context(), id); err != unavailable || calls != 3 {
 		t.Fatal("accepted excessive scope")
 	}
+	b.cliTarget = filepath.Join(dir, "server.json")
+	put("server.json", `{"type":"server","baseURL":"http://wrong","auth":{"accessToken":"fixture"}}`)
+	if _, err := b.latest(t.Context(), id); err != unavailable || calls != 3 {
+		t.Fatal("accepted a different target")
+	}
+	put("server.json", fmt.Sprintf(`{"type":"server","baseURL":%q,"auth":{"accessToken":"fixture"}}`, server.URL))
+	if p, err := b.latest(t.Context(), id); err != nil || len(p.Items) != 1 {
+		t.Fatal("explicit CLI mode failed")
+	}
 	put("room", "!changed:test")
 	request("read", 401)
 	put("room", "!allowed:test")
