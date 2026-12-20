@@ -1,0 +1,57 @@
+{ self }:
+{
+  lib,
+  config,
+  pkgs,
+  ...
+}:
+let
+  cfg = config.services.bpr;
+  addr = "127.0.0.1:${toString cfg.port}";
+  gateway = self.packages.${pkgs.stdenv.hostPlatform.system}.bpr-gateway;
+in
+{
+  options.services.bpr = {
+    enable = lib.mkEnableOption "public synthetic BPR MCP probe";
+    domain = lib.mkOption { type = lib.types.strMatching "[a-zA-Z0-9][a-zA-Z0-9.-]*[.][a-zA-Z]+"; };
+    port = lib.mkOption {
+      type = lib.types.ints.between 1024 65535;
+      default = 3003;
+    };
+  };
+  config = lib.mkIf cfg.enable {
+    hooddy.services.bpr = {
+      unit = ''
+        [Unit]
+        Description=BPR MCP probe
+
+        [Service]
+        ExecStart=${gateway}/bin/bpr-gateway --port ${toString cfg.port}
+        Restart=on-failure
+        RestartSec=3
+        Environment=GOMEMLIMIT=64MiB
+        MemoryMax=128M
+        NoNewPrivileges=true
+
+        [Install]
+        WantedBy=default.target
+      '';
+      healthCheck = {
+        url = "http://${addr}/healthz";
+        timeoutSeconds = 30;
+      };
+    };
+    hooddy.sites.bpr.config = ''
+      ${cfg.domain} {
+        handle /mcp {
+          reverse_proxy ${addr} {
+            header_up Host {upstream_hostport}
+          }
+        }
+        handle {
+          respond 404
+        }
+      }
+    '';
+  };
+}
