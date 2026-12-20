@@ -10,6 +10,8 @@ The two packages can be installed independently.
 
 ## Run headless
 
+[한국어 시작 가이드](getting-started.md)에서 준비물, CLI 0.6.6 로그인 오류 해결법, 기기 인증과 카카오톡 대화 조회 방법을 확인할 수 있습니다.
+
 From the repository root, put both programs on PATH and tell the CLI which
 server to start. Omit `--install` to avoid downloading another server.
 
