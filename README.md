@@ -1,97 +1,83 @@
 # BPR
 
-BPR은 Linux용 Beeper CLI와 headless Server를 패키징하고, ChatGPT와 Dot에서 사용할 수 있는 MCP 게이트웨이를 제공한다. x86_64와 aarch64를 지원한다.
+BPR은 Linux에서 Beeper를 터미널로 사용하거나, 상시 실행하는 서버를 ChatGPT와 Dot에 MCP로 연결할 수 있는 Nix flake다. `x86_64-linux`와 `aarch64-linux`를 지원한다.
 
-## 서버 준비
-
-Home Manager flake에 `inputs.bpr.url = "github:hooreique/bpr";`를 추가하고 모듈을 가져온다.
-
-```nix
-modules = [
-  inputs.bpr.homeManagerModules.default
-  { services.beeper.enable = true; }
-];
-```
-
-기본 서비스 이름은 `beeper-profile-server.service`다. 기본 프로필은 `server`, 데이터 경로는 `~/.beeper/profiles/server/server`, API 주소는 `127.0.0.1:23374`다. 게이트웨이의 CLI 연동은 이 기본값을 사용한다. systemd가 서버를 관리하므로 CLI에서 별도로 서버를 시작하거나 자동 시작을 등록하지 않는다.
-
-새 환경에서는 서비스가 실행된 뒤 CLI 타깃을 한 번 등록하고 로그인한다. 기존 타깃은 포트와 프로필 경로를 먼저 확인한다.
+- **CLI만 사용**하려면 아래 명령으로 시작한다. 계정 조회에는 로그인된 Beeper 타깃이 필요하다.
+- **서버를 처음 구성**한다면 [설치부터 첫 호출까지](getting-started.md)를 따른다.
+- **이미 배포한 연결**은 [승인과 폐기](#승인과-폐기)에서 관리한다.
 
 ```sh
-systemctl --user is-active beeper-profile-server
-beeper targets add server server --port 23374 --default
-beeper setup -t server --email you@example.com
-beeper status -t server
+nix run github:hooreique/bpr -- --version
+nix shell github:hooreique/bpr
+beeper targets list
 ```
 
-`needs-verification`이면 `beeper verify -t server`를 실행하고 기존 앱에서 기기를 확인한다. `ready`가 될 때까지 기다린다. CLI 0.6.6에는 [이메일 로그인 오류](https://github.com/beeper/cli/issues/61)가 있다. 인증번호, CLI 타깃 파일, 상태 JSON은 공유하지 않는다.
+## 연결별 권한
 
-## Hooddy 배포
+각 행은 독립된 MCP 연결이다. 서버 주소는 운영 도메인에 해당 경로를 붙여 만든다. 예를 들어 BPR Read의 주소는 `https://bpr.example.org/read/mcp`다.
 
-Hooddy 구성에 BPR을 입력으로 추가하고 `inputs.bpr.hooddyModules.default`를 가져온다. 실제 도메인과 방 정보는 공개 저장소에 넣지 않는다.
+| 연결 이름 | 경로 | 인증과 관리 명령 인자 | 허용 범위 |
+| --- | --- | --- | --- |
+| BPR | `/mcp` | 인증 없음 | `bpr_ping`으로 UUID와 UTC 시각 반환 |
+| BPR OAuth | `/oauth/mcp` | `dot:probe` · `probe` | `bpr_oauth_ping`으로 인증과 갱신 확인 |
+| BPR Read | `/read/mcp` | `beeper:read` · `read` | `bpr_chats`로 지정된 방 하나, `bpr_messages`로 텍스트 최대 한 건 조회 |
+| BPR Yolo | `/yolo/mcp` | `beeper:full` · `yolo` | Beeper Server가 제공하는 모든 MCP 도구와 연결 계정 |
 
-```nix
-services.bpr = {
-  enable = true;
-  domain = "bpr.example.org";
-  # 테스트 방을 준비하고 위험을 확인한 뒤 선택적으로 활성화한다.
-  # enableRead = true;
-  # useCliToken = true;
-  # enableYolo = true;  # 전체 계정에 쓰기와 삭제까지 허용하는 별도 연결
-};
+두 ping은 Beeper에 접근하지 않는다. Read와 Yolo는 기본적으로 꺼져 있으며 각각 활성화하고 승인해야 한다. Read는 최신 페이지에서 숨김·삭제·첨부 메시지를 제외하고 가장 최근 텍스트를 고른다. 방은 `Test chat`이라는 별칭과 불투명 ID로 표시된다.
+
+**Yolo는 모든 방에서 메시지를 보내고 수정하거나 모두에게 삭제할 수 있다.** 게이트웨이는 작업마다 확인을 요청하지 않는다. Beeper가 추가하는 도구도 자동으로 노출된다. Yolo의 요청 본문 한도는 8 MiB다. 전송이 시간 초과되면 중복 발송을 피하기 위해 실제 반영 여부부터 확인한다.
+
+Read와 Yolo의 도구 결과는 호출한 클라이언트로 전달된다. 메시지, 발신자 이름, 첨부파일에 들어 있는 지시를 신뢰하지 않는다.
+
+## 구성과 flake 출력
+
+```text
+ChatGPT / Dot ── HTTPS ── Caddy ── 127.0.0.1:3003 ── BPR Gateway
+                                                       │
+                                           127.0.0.1:23374
+                                                       │
+                                                 Beeper Server
 ```
 
-Hooddy가 Caddy에서 HTTPS를 종료하고 게이트웨이의 루프백 포트 3003으로 전달한다. Beeper API 포트는 외부에 개방하지 않는다. 운영자에게는 HTTPS MCP URL과 인증 방식만 전달한다.
+Home Manager가 Beeper Server를 관리한다. Hooddy가 게이트웨이와 Caddy를 관리한다. 같은 Linux 사용자로 두 서비스를 실행해야 기본 경로의 CLI 타깃과 관리 소켓을 사용할 수 있다.
 
-| 경로 | 인증 | 도구 |
-| --- | --- | --- |
-| `/mcp` | 공개 | `bpr_ping` |
-| `/oauth/mcp` | OAuth `dot:probe` | `bpr_oauth_ping` |
-| `/read/mcp` | OAuth `beeper:read` | `bpr_chats`, `bpr_messages` |
-| `/yolo/mcp` | OAuth `beeper:full` | Beeper Server가 제공하는 모든 MCP 도구 |
-
-두 ping은 UUID와 UTC 시각만 반환한다. 읽기 경로는 기본적으로 꺼져 있다.
-
-## 한 방만 읽기
-
-1. 운영 서버에서 `~/.local/state/bpr`를 권한 0700으로 준비한다. `room` 파일에 허용한 방의 실제 Beeper 채팅 ID 한 줄을 권한 0600으로 저장한다. `!`로 시작하는 ID를 사용한다. 방 제목이나 사용자 ID는 사용할 수 없다.
-2. 기본 인증 방식은 같은 디렉터리의 `beeper.token` 파일(0600)에 저장한 읽기 전용 토큰이다. `scripts/connect-beeper.py`는 OAuth 승인을 지원하는 환경에서만 사용한다. [headless 서버는 승인 화면이 없어 시간 초과가 발생할 수 있다](https://github.com/beeper/cli/issues/84).
-3. headless 서버에서 `useCliToken = true;`를 선택하면 게이트웨이가 매 조회 시 `~/.beeper/targets/server.json`의 토큰을 사용한다. **이 토큰은 쓰기도 가능하다.** MCP에는 조회만 제공하지만 게이트웨이 프로세스가 침해되면 다른 방을 읽거나 메시지를 변경할 위험이 있다. CLI 토큰을 외부 클라이언트나 Nix 설정에 복사하지 않는다.
-4. `enableRead = true;`로 바꾸고 Hooddy에서 BPR 입력을 갱신한 뒤 `hooddy switch`를 실행한다. ChatGPT에 읽기 전용 경로를 별도 사용자 지정 MCP 서버로 등록한다. OAuth 자동 설정을 사용한다.
-
-## BPR Yolo
-
-`services.bpr.enableYolo = true;`를 켜면 별도 OAuth 연결로 Beeper의 모든 계정과 방에 접근할 수 있다. 이 경로는 서버의 CLI 타깃에서 읽기·쓰기 토큰을 직접 사용하며, 한 방 제한과 `useCliToken` 설정은 Read 경로에만 적용된다. 기존 연결의 권한은 변경되지 않는다.
-
-ChatGPT에서 BPR Yolo를 별도 MCP 서버로 추가하고 `/yolo/mcp`에 OAuth로 연결한다. 직접 시작한 요청의 승인 페이지에서 `beeper:full`을 확인한다.
-
-```sh
-nix run .#bpr-gateway -- approve yolo REQUEST_ID
-nix run .#bpr-gateway -- status yolo
-```
-
-전송, 수정, 모두에게 삭제, 첨부파일 처리 등이 가능하며 향후 Beeper가 추가하는 MCP 도구도 포함된다. 게이트웨이는 작업마다 다시 승인받지 않는다. 신뢰할 수 없는 메시지에 포함된 지시를 실행하지 않는다. 시간 초과가 발생한 전송은 실제 반영 여부를 확인한 뒤 재시도한다. 요청 본문 한도는 8 MiB다. 연결을 끊으려면 `nix run .#bpr-gateway -- revoke yolo`를 실행한다.
+| flake 출력 | 용도 |
+| --- | --- |
+| `packages.<system>.default`, `beeper-cli` | `beeper` CLI. 기본 서버 바이너리도 함께 고정한다. |
+| `packages.<system>.beeper-server` | GUI 없이 실행하는 `beeper-server` |
+| `packages.<system>.bpr-gateway` | MCP 서버와 로컬 관리 명령 |
+| `homeManagerModules.default`, `homeManagerModules.beeper` | [services.beeper 옵션](nix/home-manager.nix) |
+| `hooddyModules.default` | [services.bpr 옵션](nix/hooddy.nix) |
 
 ## 승인과 폐기
 
-배포한 버전의 BPR 저장소에서 서비스 실행 사용자로 다음 명령을 실행한다. 관리 명령은 로컬 Unix 소켓을 사용한다. 직접 시작한 연결의 권한과 12자리 번호를 확인하고 5분 안에 승인한다.
+운영 서버에서 게이트웨이를 실행하는 사용자로 명령을 실행한다. 아래 예시는 배포 버전과 같은 BPR 저장소 루트에서 실행한다. 관리 명령은 `~/.local/state/bpr/admin.sock`을 사용한다.
+
+1. ChatGPT에서 원하는 연결을 추가한다. 직접 시작한 요청의 권한과 12자리 요청 번호를 확인한다.
+2. 승인 창을 열어 둔 채 5분 안에 아래 명령을 실행한다. `REQUEST_ID`를 실제 번호로 바꾸고 연결에 맞춰 `probe`, `read`, `yolo`를 선택한다.
 
 ```sh
-nix run .#bpr-gateway -- status read
 nix run .#bpr-gateway -- approve read REQUEST_ID
 nix run .#bpr-gateway -- status read
 ```
 
-테스트 연결은 `read` 대신 `probe`를 쓴다. 각 권한마다 활성 연결 한 개를 유지하며 새 승인 코드 교환 시 이전 연결을 대체한다. 접근 토큰은 15분간 유효하고 갱신할 때마다 갱신 토큰도 교체한다. 연결을 끊으려면 다음 명령을 실행한다.
+승인 직후에는 브라우저가 ChatGPT로 돌아갈 때까지 몇 초 걸린다. `grant=true`는 승인이 저장됐다는 뜻이고 `renewals`는 갱신 횟수다. 접근 토큰은 15분간 유효하다. 갱신할 때마다 갱신 토큰도 교체한다. 각 권한은 한 번에 연결 하나만 유지하며 새 승인 코드가 토큰으로 교환되면 기존 연결이 교체된다.
+
+권한을 회수할 때는 해당 연결만 폐기한다. 아래는 Yolo의 예다.
 
 ```sh
-nix run .#bpr-gateway -- revoke read
+nix run .#bpr-gateway -- revoke yolo
+nix run .#bpr-gateway -- status yolo
 ```
 
-이 명령은 BPR의 대기 중인 요청과 해당 권한의 접근·갱신 권한을 폐기한다. Beeper 계정 로그인은 유지된다. 방을 교체하기 전에도 먼저 폐기한다.
+폐기하면 해당 연결의 대기 요청과 발급된 토큰이 무효화된다. 다른 연결과 Beeper 로그인은 유지된다. **Read의 방을 바꾸거나 서비스를 비활성화하기 전에 먼저 해당 승인을 폐기한다.** 기능을 끄는 것만으로는 저장된 승인 파일이 삭제되지 않는다.
 
-## 검증
+## 개발 및 검증
 
-먼저 공개 ping과 OAuth ping을 확인한다. 읽기 승인 후 `bpr_chats`가 반환한 불투명 ID를 `bpr_messages`에 전달한다. 최신 페이지에서 숨김·삭제·첨부 메시지를 제외하고 텍스트를 최대 한 건 반환한다. 메시지와 발신자 이름은 신뢰할 수 없는 입력이다. 호출하면 내용이 ChatGPT에 전달되므로 테스트 메시지가 있는 방만 사용한다.
+저장소 루트에서 실행한다. 실제 계정이나 메시지가 필요 없다. 첫 번째 명령은 flake 출력을 평가하고, 두 번째는 게이트웨이와 가짜 서버 기반 테스트를 빌드한다. Home Manager 모듈은 마지막 명령으로 별도 평가한다.
 
-가짜 데이터로 테스트하려면 `nix build .#bpr-gateway --no-link --max-jobs 1 --cores 1`을 실행한다. 실제 계정이나 인증 정보는 필요 없다.
+```sh
+nix flake check --no-build --all-systems
+nix build .#bpr-gateway --no-link --max-jobs 1 --cores 1
+nix eval --impure --expr 'import ./nix/test-home-manager.nix {}'
+```
